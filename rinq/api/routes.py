@@ -196,10 +196,11 @@ def _redirect_to_ai_receptionist(response_parts, called_number, from_number, cal
     # recording" - every after-hours call, which no one has answered), so
     # then the caller goes via /voice/stuart-record, which starts it once
     # Twilio has answered and passes them straight on to Stuart.
-    # ⛔ A <Redirect> does NOT answer the call - only a verb that plays
-    # something does. Without the <Pause> the call was still ringing at
-    # /stuart-record too, so every after-hours Stuart call went unrecorded
-    # from 2026-10-29 until this was found (2026-11-29).
+    # ⛔ A <Redirect> does NOT answer the call, and nor does a leading
+    # <Pause> - Twilio waits out a first-verb Pause BEFORE answering. Only
+    # playing audio answers it, so the caller hears a second of silence.
+    # Every after-hours Stuart call went unrecorded from 2026-10-29 (bare
+    # Redirect) and again after the 11-29 Pause "fix", until 11-30.
     recording = None
     try:
         from rinq.services.recording_service import recording_service
@@ -210,7 +211,7 @@ def _redirect_to_ai_receptionist(response_parts, called_number, from_number, cal
         redirect_url = f"{_ai_url}?{urlencode(params)}"
     else:
         redirect_url = f"{config.webhook_base_url}/api/voice/stuart-record?{urlencode(params)}"
-        response_parts.append('    <Pause length="1"/>')
+        response_parts.append(f'    <Play>{xml_escape(config.webhook_base_url)}/static/silence-1s.wav</Play>')
 
     response_parts.append(f'    <Redirect method="POST">{xml_escape(redirect_url)}</Redirect>')
     response_parts.append('</Response>')
@@ -1641,7 +1642,7 @@ def _handle_incoming_call_internal(called_number: str, from_number: str, call_si
     if is_test:
         name = phone.get('friendly_name') or called_number
         response_parts.append(f'    <Say voice="alice">Test mode: Simulating call to {xml_escape(name)}.</Say>')
-        response_parts.append('    <Pause length="1"/>')
+        response_parts.append(f'    <Play>{xml_escape(config.webhook_base_url)}/static/silence-1s.wav</Play>')
 
     # Play greeting if configured
     if call_flow and call_flow.get('greeting_audio_id'):
