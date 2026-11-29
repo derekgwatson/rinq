@@ -39,10 +39,15 @@ def test_a_recordable_call_goes_straight_to_stuart(client, make_store, frozen_cl
 def test_a_ringing_call_is_recorded_on_the_way_to_stuart(client, make_store, frozen_clock, outside):
     store = _after_hours_store(make_store, frozen_clock)
     outside.recordable = False
-    hop = _redirect(ring(client, store))
+    twiml = ring(client, store)
+    hop = _redirect(twiml)
     assert urlparse(hop).path == '/api/voice/stuart-record'
+    # A Redirect alone never answers the call - something must play first,
+    # or the call is still ringing (and unrecordable) at the next hop
+    # (every after-hours Stuart call unrecorded 2026-10-29 to 11-29)
+    assert re.search(r'<Pause length="1"/>\s*<Redirect', twiml), twiml
 
-    # Twilio has answered by the time it follows the Redirect
+    # The Pause has answered the call by the time Twilio follows the Redirect
     outside.recordable = True
     r = client.post(hop.replace('https://tina.test', ''),
                     data={'CallSid': 'CAcustomer1', 'To': store.number,
