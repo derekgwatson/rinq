@@ -52,6 +52,12 @@ for _noisy_logger in ('twilio.http_client', 'urllib3', 'urllib3.connectionpool')
 
 logger = logging.getLogger(__name__)
 
+# Twilio picks how to play a <Play> file from its Content-Type, and the
+# server's mime table has no .wav, so silence-1s.wav (Stuart's recording hop)
+# went out as application/octet-stream. Say it outright.
+import mimetypes
+mimetypes.add_type('audio/wav', '.wav')
+
 # Create Flask app
 app = Flask(__name__)
 _secret_key = os.environ.get('FLASK_SECRET_KEY')

@@ -67,6 +67,8 @@ def test_the_silence_file_is_served(client):
     r = client.get('/static/silence-1s.wav')
     assert r.status_code == 200
     assert r.data[:4] == b'RIFF'
+    # Twilio won't play it as generic binary
+    assert r.mimetype == 'audio/wav'
 
 
 def test_the_extra_step_only_ever_sends_the_caller_to_stuart(client, make_store, outside):
