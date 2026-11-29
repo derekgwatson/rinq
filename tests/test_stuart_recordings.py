@@ -42,12 +42,14 @@ def test_a_ringing_call_is_recorded_on_the_way_to_stuart(client, make_store, fro
     twiml = ring(client, store)
     hop = _redirect(twiml)
     assert urlparse(hop).path == '/api/voice/stuart-record'
-    # A Redirect alone never answers the call - something must play first,
-    # or the call is still ringing (and unrecordable) at the next hop
-    # (every after-hours Stuart call unrecorded 2026-10-29 to 11-29)
-    assert re.search(r'<Pause length="1"/>\s*<Redirect', twiml), twiml
+    # A Redirect alone never answers the call, and a leading <Pause> delays
+    # answering rather than answering - only audio playing does. Without it
+    # the call is still ringing (and unrecordable) at the next hop (every
+    # after-hours Stuart call unrecorded 2026-10-29 to 11-30)
+    assert not re.search(r'<Pause[^>]*>\s*<Redirect', twiml), twiml
+    assert re.search(r'<Play>[^<]*/static/silence-1s\.wav</Play>\s*<Redirect', twiml), twiml
 
-    # The Pause has answered the call by the time Twilio follows the Redirect
+    # Playing the silence has answered the call by the time Twilio follows the Redirect
     outside.recordable = True
     r = client.post(hop.replace('https://tina.test', ''),
                     data={'CallSid': 'CAcustomer1', 'To': store.number,
@@ -59,6 +61,12 @@ def test_a_ringing_call_is_recorded_on_the_way_to_stuart(client, make_store, fro
     # Stuart gets exactly the details he would have had directly
     assert parse_qs(urlparse(on_to_stuart).query) == parse_qs(urlparse(hop).query)
     assert parse_qs(urlparse(on_to_stuart).query)['reason'] == ['closed']
+
+
+def test_the_silence_file_is_served(client):
+    r = client.get('/static/silence-1s.wav')
+    assert r.status_code == 200
+    assert r.data[:4] == b'RIFF'
 
 
 def test_the_extra_step_only_ever_sends_the_caller_to_stuart(client, make_store, outside):
