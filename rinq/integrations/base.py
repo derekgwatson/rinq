@@ -151,19 +151,15 @@ class CustomerLookup(ABC):
 
 
 class OrderLookup(ABC):
-    """Interface for looking up order information."""
+    """Interface for looking up a caller's orders."""
 
     @abstractmethod
-    def get_wip_orders(self) -> list[dict]:
-        """Get all work-in-progress orders.
+    def get_caller_orders(self, phone: str = None, email: str = None) -> list[dict]:
+        """The caller's open orders and recent quotes, newest first.
 
-        Returns:
-            List of order dicts with at minimum:
-                customer_email: str
-                customer_name: str
-            Optional:
-                installation_date: str (ISO format)
-                delivery_date: str (ISO format)
+        Each: order_no, store, system ('buz'|'sbos'), status ('Quote',
+        'Work in Progress', ...), customer, reference, date, dispatch_date
+        (ISO date or None). [] when nothing matches or the source is down.
         """
 
 
