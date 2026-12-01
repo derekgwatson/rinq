@@ -65,30 +65,31 @@ class CallerEnrichmentService:
 
         # Step 2: Look up customer in Clara by phone
         customer = self._lookup_customer_by_phone(phone_number)
+        if customer:
+            result['customer_id'] = customer.get('id')
+            result['customer_name'] = customer.get('name')
+            result['customer_email'] = customer.get('primary_email') or customer.get('email')
+            result['priority'] = 'normal'
+            result['priority_reason'] = 'Known customer'
 
-        if not customer:
+        # Step 3: their orders (Jed + Sid), by the number calling - and the
+        # card's email, which finds orders saved under another number
+        order_info = self._lookup_orders(phone_number, result['customer_email'])
+        if order_info:
+            result['order_data'] = json.dumps(order_info)
+            result['priority'] = order_info['priority']
+            result['priority_reason'] = order_info['priority_reason']
+            if not result['customer_name'] and order_info.get('customer'):
+                # No Clara card, but an order has this number on it
+                result['customer_name'] = order_info['customer']
+
+        if not result['customer_name']:
             # No CRM record — check address book for a name match by mobile
             ab_match = self._lookup_address_book(phone_number)
             if ab_match:
                 result['customer_name'] = ab_match['name']
                 result['priority'] = 'normal'
                 result['priority_reason'] = 'Known contact (address book)'
-            return result
-
-        result['customer_id'] = customer.get('id')
-        result['customer_name'] = customer.get('name')
-        result['customer_email'] = customer.get('primary_email') or customer.get('email')
-        result['priority'] = 'normal'
-        result['priority_reason'] = 'Known customer'
-
-        # Step 3: Look up orders in Otto (if we have customer info)
-        customer_email = result['customer_email']
-        if customer_email:
-            order_info = self._lookup_orders(customer_email, customer.get('name'))
-            if order_info:
-                result['order_data'] = json.dumps(order_info)
-                result['priority'] = order_info.get('priority', 'normal')
-                result['priority_reason'] = order_info.get('priority_reason', 'Has active orders')
 
         return result
 
@@ -96,7 +97,7 @@ class CallerEnrichmentService:
         """Reuse enrichment from the most recent queued_calls entry for this number.
 
         Returns the same shape as `enrich_caller()` but without querying Clara
-        or Otto — the queue path has already done that. Returns None if no
+        or the order look-up — the queue path has already done that. Returns None if no
         recent queue entry exists (caller bypassed the queue, outbound call,
         old number).
         """
@@ -141,66 +142,20 @@ class CallerEnrichmentService:
             return None
         return lookup.find_by_phone(phone_number)
 
-    def _lookup_orders(self, customer_email: str, customer_name: str = None) -> Optional[dict]:
-        """Look up orders for a customer via order lookup integration."""
+    MAX_ORDERS_SHOWN = 5
+
+    def _lookup_orders(self, phone_number: str, customer_email: str = None) -> Optional[dict]:
+        """The caller's orders, summarised for the phone screen. None if none."""
         from rinq.integrations import get_order_lookup
         order_lookup = get_order_lookup()
         if not order_lookup:
             return None
-
         try:
-            orders = order_lookup.get_wip_orders()
-            if not orders:
-                return None
-
-            # Filter to this customer's orders
-            customer_orders = []
-            for order in orders:
-                order_email = order.get('customer_email', '').lower()
-                order_name = order.get('customer_name', '').lower()
-
-                if (customer_email and customer_email.lower() == order_email) or \
-                   (customer_name and customer_name.lower() == order_name):
-                    customer_orders.append(order)
-
-            if not customer_orders:
-                return None
-
-            # Analyze orders for priority
-            result = {
-                'active_orders': len(customer_orders),
-                'next_installation': None,
-                'order_summary': f"{len(customer_orders)} active order(s)",
-                'priority': 'medium',
-                'priority_reason': 'Has active orders',
-            }
-
-            # Check for upcoming installations
-            from datetime import datetime, timedelta, timezone
-            now = datetime.now(timezone.utc)
-            soon = now + timedelta(hours=48)
-
-            for order in customer_orders:
-                install_date_str = order.get('installation_date') or order.get('delivery_date')
-                if install_date_str:
-                    try:
-                        install_date = datetime.fromisoformat(install_date_str.replace('Z', '+00:00'))
-                        if install_date <= soon:
-                            result['priority'] = 'high'
-                            result['priority_reason'] = "Installation within 48 hours"
-                            result['next_installation'] = install_date_str
-                            break
-                        elif not result.get('next_installation'):
-                            result['next_installation'] = install_date_str
-                    except (ValueError, TypeError) as e:
-                        logger.warning(f"Could not parse installation date {install_date_str!r} "
-                                       f"for order priority check: {e}")
-
-            return result
-
+            orders = order_lookup.get_caller_orders(phone=phone_number, email=customer_email)
         except Exception as e:
             logger.error(f"Error looking up orders: {e}")
             return None
+        return summarise_orders(orders, self.MAX_ORDERS_SHOWN)
 
     def _lookup_address_book(self, phone_number: str) -> dict | None:
         """Check the tenant address book for this number."""
@@ -250,3 +205,45 @@ def get_enrichment_service() -> CallerEnrichmentService:
     if _enrichment_service is None:
         _enrichment_service = CallerEnrichmentService()
     return _enrichment_service
+
+
+def summarise_orders(orders: list, max_shown: int = 5, today=None) -> Optional[dict]:
+    """Jed/Sid orders -> what the phone screen shows. Completed and cancelled
+    are left out; quotes are listed but not counted as active orders."""
+    from datetime import date, datetime, timedelta
+    from zoneinfo import ZoneInfo
+    today = today or datetime.now(ZoneInfo('Australia/Sydney')).date()
+
+    shown = [o for o in orders or []
+             if o.get('status') and not o['status'].startswith(('Invoiced', 'Cancelled'))]
+    if not shown:
+        return None
+    active = [o for o in shown if o['status'] != 'Quote']
+
+    soon = None
+    for o in active:
+        try:
+            d = date.fromisoformat(str(o.get('dispatch_date') or '')[:10])
+        except ValueError:
+            continue
+        if today <= d and (soon is None or d < soon):
+            soon = d
+
+    if soon and soon <= today + timedelta(days=2):
+        priority, reason = 'high', 'Order due within 48 hours'
+    elif active:
+        priority, reason = 'medium', 'Has active orders'
+    else:
+        priority, reason = 'normal', 'Recent quote'
+
+    return {
+        'active_orders': len(active),
+        'quotes': len(shown) - len(active),
+        'next_installation': soon.isoformat() if soon else None,
+        'order_summary': f"{len(active)} active order(s)",
+        'orders': [{k: o.get(k) for k in ('order_no', 'store', 'system', 'status', 'reference', 'dispatch_date')}
+                   for o in shown[:max_shown]],
+        'customer': shown[0].get('customer'),
+        'priority': priority,
+        'priority_reason': reason,
+    }

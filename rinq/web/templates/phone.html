@@ -3860,12 +3860,18 @@ function renderCustomerContext(displayPhone) {
         const orders = typeof customerContext.order_data === 'string'
             ? JSON.parse(customerContext.order_data)
             : customerContext.order_data;
-        if (orders && orders.active_orders) {
+        const list = (orders && orders.orders) || [];
+        if (orders && (orders.active_orders || list.length)) {
             contextOrdersSection.style.display = 'block';
-            let html = `<div>${orders.active_orders} active order(s)</div>`;
-            if (orders.next_installation) {
-                const date = new Date(orders.next_installation).toLocaleDateString();
-                html += `<div>Next install: ${date}</div>`;
+            // One line per order: number, status, store, due date (Jed + Sid)
+            let html = list.map(o => {
+                const due = o.dispatch_date ? ` · due ${new Date(o.dispatch_date).toLocaleDateString()}` : '';
+                const ref = o.reference ? ` · ${escapeHtml(o.reference)}` : '';
+                return `<div><strong>${escapeHtml(o.order_no || '')}</strong> ${escapeHtml(o.status || '')}`
+                     + ` · ${escapeHtml(o.store || '')}${due}${ref}</div>`;
+            }).join('');
+            if (!list.length) {
+                html = `<div>${orders.active_orders} active order(s)</div>`;
             }
             contextOrdersContent.innerHTML = html;
         } else {
@@ -6174,10 +6180,12 @@ function renderQueueCallers(callers) {
                 const orders = JSON.parse(caller.order_data);
                 if (orders.active_orders) {
                     details.push(`<span class="caller-detail">📋 ${orders.active_orders} active order${orders.active_orders > 1 ? 's' : ''}</span>`);
+                } else if (orders.quotes) {
+                    details.push(`<span class="caller-detail">📋 ${orders.quotes} recent quote${orders.quotes > 1 ? 's' : ''}</span>`);
                 }
                 if (orders.next_installation) {
                     const installDate = new Date(orders.next_installation);
-                    details.push(`<span class="caller-detail">📅 Install: ${installDate.toLocaleDateString()}</span>`);
+                    details.push(`<span class="caller-detail">📅 Due: ${installDate.toLocaleDateString()}</span>`);
                 }
             } catch (e) {}
         }

@@ -115,11 +115,11 @@ def init_integrations(provider: str = 'none', **kwargs):
         _customer_lookup = WatsonCustomerLookup()
         logger.info("Customer lookup: watson/clara (auto-detected from env)")
 
-    # Order lookup — auto-detect from WATSON_OTTO_URL
-    if not _order_lookup and os.environ.get('WATSON_OTTO_URL'):
+    # Order lookup (Jed + Sid) — on wherever the Watson customer lookup is
+    if not _order_lookup and os.environ.get('WATSON_CLARA_URL'):
         from rinq.integrations.watson.orders import WatsonOrderLookup
         _order_lookup = WatsonOrderLookup()
-        logger.info("Order lookup: watson/otto (auto-detected from env)")
+        logger.info("Order lookup: watson/jed+sid (auto-detected from WATSON_CLARA_URL)")
 
 
 def get_staff_directory():
