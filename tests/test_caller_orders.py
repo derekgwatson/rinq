@@ -88,15 +88,15 @@ def test_caller_with_no_clara_card_is_named_from_their_order(monkeypatch):
 
 
 def test_only_a_confirmed_install_date_is_shown():
-    """Rosemary Nichol's 8 Jan was only Pre-Book in Buz, and showed as "Due"."""
+    """Agreed dates show (Stuart's list); Buz's placeholder and Held don't."""
     def one(status, d='2026-12-03'):
         return summarise_orders([{'order_no': 'A', 'status': 'Work in Progress', 'store': 'canberra',
                                   'dispatch_date': d, 'dispatch_status': status}], today=date(2026, 12, 2))
-    for pencilled in ('Pre-Book', 'Unconfirmed', None, 'Re-Booked', 'Something new'):
+    for pencilled in ('Unconfirmed', 'Held', None, 'Rework', 'Something new'):
         s = one(pencilled)
         assert s['next_installation'] is None and s['orders'][0]['dispatch_date'] is None, pencilled
         assert s['priority'] == 'medium', pencilled          # never "due within 48 hours"
-    for booked in ('Confirmed', 'CONFIRMED', 'Confirmed CBF'):
+    for booked in ('Confirmed', 'CONFIRMED', 'Confirmed CBF', 'Pre-Book', 'Re-Booked'):
         s = one(booked)
         assert s['next_installation'] == '2026-12-03' and s['priority'] == 'high', booked
 
@@ -104,10 +104,10 @@ def test_only_a_confirmed_install_date_is_shown():
 def test_jed_dispatch_status_reaches_the_summary():
     lk = lookup({'/api/orders/by-contact': Resp({'orders': [
         {'order_no': '1061763.A', 'org_key': 'canberra', 'status': 'Work in Progress',
-         'dispatch_date': '2027-01-08', 'dispatch_status': 'Pre-Book'}]})},
+         'dispatch_date': '2027-01-08', 'dispatch_status': 'Unconfirmed'}]})},
         {'/api/stores': Resp({'stores': []})})
     got = lk.get_caller_orders(phone='0438048454')
-    assert got[0]['dispatch_status'] == 'Pre-Book'
+    assert got[0]['dispatch_status'] == 'Unconfirmed'
     assert summarise_orders(got, today=date(2026, 12, 2))['next_installation'] is None
 
 
