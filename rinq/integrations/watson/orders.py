@@ -96,6 +96,7 @@ class WatsonOrderLookup(OrderLookup):
                     'reference': o.get('reference'),
                     'date': o.get('date'),
                     'dispatch_date': o.get('dispatch_date'),
+                    'dispatch_status': o.get('dispatch_status'),
                 } for o in resp.json().get('orders', [])]
             else:
                 logger.warning(f"Jed caller orders failed: HTTP {resp.status_code}")

@@ -207,9 +207,21 @@ def get_enrichment_service() -> CallerEnrichmentService:
     return _enrichment_service
 
 
+def install_confirmed(order: dict) -> bool:
+    """Is the order's dispatch date a booked install? Buz says 'Confirmed'
+    (also 'CONFIRMED', 'Confirmed CBF'); 'Pre-Book' and 'Unconfirmed' are only
+    pencilled in, and anything else - or nothing - counts as not confirmed, so
+    a status we don't know hides a date rather than shows a wrong one."""
+    return str(order.get('dispatch_status') or '').strip().lower().startswith('confirmed')
+
+
 def summarise_orders(orders: list, max_shown: int = 5, today=None) -> Optional[dict]:
     """Jed/Sid orders -> what the phone screen shows. Completed and cancelled
-    are left out; quotes are listed but not counted as active orders."""
+    are left out; quotes are listed but not counted as active orders.
+
+    Only a CONFIRMED install date is shown or counts towards "due within 48
+    hours" - a pencilled-in one read as a firm "Due" date (Derek 2026-12-02,
+    Rosemary Nichol's Pre-Book 8 Jan)."""
     from datetime import date, datetime, timedelta
     from zoneinfo import ZoneInfo
     today = today or datetime.now(ZoneInfo('Australia/Sydney')).date()
@@ -222,6 +234,8 @@ def summarise_orders(orders: list, max_shown: int = 5, today=None) -> Optional[d
 
     soon = None
     for o in active:
+        if not install_confirmed(o):
+            continue
         try:
             d = date.fromisoformat(str(o.get('dispatch_date') or '')[:10])
         except ValueError:
@@ -241,7 +255,8 @@ def summarise_orders(orders: list, max_shown: int = 5, today=None) -> Optional[d
         'quotes': len(shown) - len(active),
         'next_installation': soon.isoformat() if soon else None,
         'order_summary': f"{len(active)} active order(s)",
-        'orders': [{k: o.get(k) for k in ('order_no', 'store', 'system', 'status', 'reference', 'dispatch_date')}
+        'orders': [{**{k: o.get(k) for k in ('order_no', 'store', 'system', 'status', 'reference')},
+                    'dispatch_date': o.get('dispatch_date') if install_confirmed(o) else None}
                    for o in shown[:max_shown]],
         'customer': shown[0].get('customer'),
         'priority': priority,
