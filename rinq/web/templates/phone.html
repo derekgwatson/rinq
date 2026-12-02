@@ -3865,7 +3865,7 @@ function renderCustomerContext(displayPhone) {
             contextOrdersSection.style.display = 'block';
             // One line per order: number, status, store, due date (Jed + Sid)
             let html = list.map(o => {
-                const due = o.dispatch_date ? ` · due ${new Date(o.dispatch_date).toLocaleDateString()}` : '';
+                const due = o.dispatch_date ? ` · due ${new Date(o.dispatch_date).toLocaleDateString('en-AU', {day: 'numeric', month: 'short', year: 'numeric'})}` : '';
                 const ref = o.reference ? ` · ${escapeHtml(o.reference)}` : '';
                 return `<div><strong>${escapeHtml(o.order_no || '')}</strong> ${escapeHtml(o.status || '')}`
                      + ` · ${escapeHtml(o.store || '')}${due}${ref}</div>`;
@@ -6185,7 +6185,7 @@ function renderQueueCallers(callers) {
                 }
                 if (orders.next_installation) {
                     const installDate = new Date(orders.next_installation);
-                    details.push(`<span class="caller-detail">📅 Due: ${installDate.toLocaleDateString()}</span>`);
+                    details.push(`<span class="caller-detail">📅 Due: ${installDate.toLocaleDateString('en-AU', {day: 'numeric', month: 'short', year: 'numeric'})}</span>`);
                 }
             } catch (e) {}
         }
@@ -6498,7 +6498,7 @@ function renderQueueCallers(callers) {
                 }
                 if (orders.next_installation) {
                     const installDate = new Date(orders.next_installation);
-                    details.push(`<span class="caller-detail">📅 Install: ${installDate.toLocaleDateString()}</span>`);
+                    details.push(`<span class="caller-detail">📅 Install: ${installDate.toLocaleDateString('en-AU', {day: 'numeric', month: 'short', year: 'numeric'})}</span>`);
                 }
             } catch (e) {}
         }
