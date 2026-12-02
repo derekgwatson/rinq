@@ -63,6 +63,7 @@ body:not(.show-not-using) tr.staff-not-using {
                 <th>Extension</th>
                 <th>Forwards To</th>
                 <th>Reports To</th>
+                <th title="When a caller asks Stuart for this person by name, he may hold the caller, ring them and brief them">Stuart can put callers through</th>
                 <th>Usage Signals</th>
                 <th>Directory</th>
                 <th>Audio</th>
@@ -105,6 +106,14 @@ body:not(.show-not-using) tr.staff-not-using {
                                 {% endif %}
                             {% endfor %}
                         </select>
+                    </form>
+                </td>
+                <td style="text-align: center;">
+                    <form method="post" action="{{ url_for('web.update_staff_put_through', email=ext.email) }}" style="margin: 0;">
+                        <input type="hidden" name="stuart_put_through" value="0">
+                        <input type="checkbox" name="stuart_put_through" value="1" onchange="this.form.submit()"
+                               aria-label="Stuart can put callers through to {{ ext.email.split('@')[0] | replace('.', ' ') | title }}"
+                               {% if ext.stuart_put_through is none or ext.stuart_put_through %}checked{% endif %}>
                     </form>
                 </td>
                 <td>

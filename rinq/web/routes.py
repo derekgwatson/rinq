@@ -678,6 +678,23 @@ def update_staff_reports_to(email):
     return redirect(url_for('web.admin_staff'))
 
 
+@web_bp.route('/admin/staff/<email>/put-through', methods=['POST'])
+@admin_required
+def update_staff_put_through(email):
+    """May Stuart put callers through to this person (migration 091)?"""
+    user = get_current_user()
+    db = get_db()
+    # A hidden 0 goes first so an unticked box still posts something
+    allowed = '1' in request.form.getlist('stuart_put_through')
+    db.set_staff_put_through(email, allowed, f'session:{user.email}')
+    name = email.split('@')[0].replace('.', ' ').title()
+    if allowed:
+        flash(f'Stuart can put callers through to {name}.', 'success')
+    else:
+        flash(f'Stuart will no longer put callers through to {name}.', 'success')
+    return redirect(url_for('web.admin_staff'))
+
+
 @web_bp.route('/admin/address')
 @admin_required
 def setup_address():

@@ -454,6 +454,19 @@ def register(bp):
         except Exception as e:
             logger.error(f"AI relay ended for {call_sid}: Rosie unreachable ({e})")
 
+        if request.args.get('briefing') == '1':
+            # A staff member's briefing leg (Stuart putting a caller through,
+            # stuart_put_through_routes.py): never their voicemail. End their
+            # leg; the waiting caller goes back to Stuart as if nobody answered.
+            from rinq.api.stuart_put_through_routes import return_from_failed_briefing
+            customer = request.args.get('customer', '')
+            if customer:
+                sent = return_from_failed_briefing(customer, request.args.get('test'),
+                                                   request.args.get('assistant'), get_db())
+                logger.warning(f"AI relay ended for briefing leg {call_sid}: Rosie unavailable - "
+                               f"caller {customer} {'sent back to Stuart' if sent else 'not moved'}")
+            return _twiml('    <Hangup/>')
+
         if form.get('SessionStatus') == 'completed':
             return _twiml('    <Hangup/>')  # the caller hung up - nothing to rescue
         if request.args.get('test') == '1':
