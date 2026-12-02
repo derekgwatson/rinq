@@ -207,21 +207,30 @@ def get_enrichment_service() -> CallerEnrichmentService:
     return _enrichment_service
 
 
+# Buz install statuses that mean the date is agreed with the customer - the
+# SAME list Stuart uses (bot-team rosie/services/conversation_service.py
+# CONFIRMED_STATUSES; change both together). Pre-Book is agreed: production
+# has committed and the customer has OK'd the visit. Re-Booked is a visit
+# moved to a new agreed date. Held is only pencilled in, and Unconfirmed is a
+# date Buz puts on every job by itself - neither is shown.
+CONFIRMED_STATUSES = ('confirmed', 're-booked', 'confirmed cbf',
+                      'pre-book', 'pre-booked', 'prebook')
+
+
 def install_confirmed(order: dict) -> bool:
-    """Is the order's dispatch date a booked install? Buz says 'Confirmed'
-    (also 'CONFIRMED', 'Confirmed CBF'); 'Pre-Book' and 'Unconfirmed' are only
-    pencilled in, and anything else - or nothing - counts as not confirmed, so
-    a status we don't know hides a date rather than shows a wrong one."""
-    return str(order.get('dispatch_status') or '').strip().lower().startswith('confirmed')
+    """Is the order's dispatch date agreed with the customer? Anything not in
+    CONFIRMED_STATUSES - or no status - hides the date rather than shows a
+    wrong one."""
+    return str(order.get('dispatch_status') or '').strip().lower() in CONFIRMED_STATUSES
 
 
 def summarise_orders(orders: list, max_shown: int = 5, today=None) -> Optional[dict]:
     """Jed/Sid orders -> what the phone screen shows. Completed and cancelled
     are left out; quotes are listed but not counted as active orders.
 
-    Only a CONFIRMED install date is shown or counts towards "due within 48
-    hours" - a pencilled-in one read as a firm "Due" date (Derek 2026-12-02,
-    Rosemary Nichol's Pre-Book 8 Jan)."""
+    Only an agreed install date (CONFIRMED_STATUSES, as Stuart) is shown or
+    counts towards "due within 48 hours" - Buz's own Unconfirmed placeholder
+    read as a firm "Due" date (Derek 2026-12-02)."""
     from datetime import date, datetime, timedelta
     from zoneinfo import ZoneInfo
     today = today or datetime.now(ZoneInfo('Australia/Sydney')).date()
