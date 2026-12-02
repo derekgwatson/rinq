@@ -2494,6 +2494,13 @@ def call_status_callback():
         conference_name = f"call_{call_sid}"
         ring_sids = (db.pop_ring_attempts(conference_name)
                      + db.pop_ring_attempts(f"{TAKEOVER_PREFIX}{call_sid}"))
+        # And a staff member being rung because Stuart is putting this
+        # caller through (stuart_put_through_routes.py)
+        try:
+            from rinq.api.stuart_put_through_routes import cancel_for_customer
+            ring_sids += cancel_for_customer(call_sid, db)
+        except Exception as e:
+            logger.warning(f"Couldn't stop Stuart put-through rings for {call_sid}: {e}")
         if ring_sids:
             service = get_twilio_service()
             for sid in ring_sids:
@@ -6626,3 +6633,9 @@ _register_callback_routes(api_bp)
 # =============================================================================
 from rinq.api.personal_voicemail_routes import register as _register_personal_vm_routes
 _register_personal_vm_routes(api_bp)
+
+# =============================================================================
+# Stuart puts a caller through to a named staff member (stuart_put_through_routes.py)
+# =============================================================================
+from rinq.api.stuart_put_through_routes import register as _register_stuart_put_through_routes
+_register_stuart_put_through_routes(api_bp)

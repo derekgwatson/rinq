@@ -3086,6 +3086,30 @@ class Database(StatsMixin, CallLogMixin):
             conn.commit()
             return cursor.rowcount > 0
 
+    def set_staff_put_through(self, email: str, allowed: bool, updated_by: str) -> bool:
+        """May Stuart put callers through to this person (migration 091)?"""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._get_conn() as conn:
+            cursor = conn.execute("""
+                UPDATE staff_extensions
+                SET stuart_put_through = ?, updated_at = ?, updated_by = ?
+                WHERE email = ?
+            """, (1 if allowed else 0, now, updated_by, email.lower()))
+            conn.commit()
+            return cursor.rowcount > 0
+
+    def get_address_book_name_by_email(self, email: str) -> str | None:
+        """The address book's name for a staff email, or None."""
+        if not email:
+            return None
+        with self._get_conn() as conn:
+            row = conn.execute(
+                "SELECT name FROM address_book WHERE lower(email) = ? AND name IS NOT NULL "
+                "AND name != '' ORDER BY unlisted LIMIT 1",
+                (email.lower(),)
+            ).fetchone()
+            return row['name'] if row else None
+
     def remove_user_from_all_queues(self, email: str) -> list[str]:
         """Delete every queue membership for a user and return the queue names.
 
@@ -4193,6 +4217,31 @@ class Database(StatsMixin, CallLogMixin):
             )
             conn.commit()
             return cursor.rowcount == 1
+
+    def resolve_transfer_ring_group_once(self, group_key: str) -> bool:
+        """Mark a ring group finished (no leg may answer, no later event may
+        act on it). True exactly once - for the first caller - and False if
+        it was already closed or had already failed. Stuart's put-through
+        uses it so connect / decline / return can each only happen once."""
+        with self._get_conn() as conn:
+            cursor = conn.execute(
+                "UPDATE transfer_ring_groups SET closed = 1 "
+                "WHERE group_key = ? AND closed = 0 AND failed_fired = 0",
+                (group_key,)
+            )
+            conn.commit()
+            return cursor.rowcount == 1
+
+    def get_latest_transfer_ring_group(self, original_call_sid: str, prefix: str) -> dict | None:
+        """The newest ring group for this call whose key starts with prefix."""
+        with self._get_conn() as conn:
+            row = conn.execute(
+                "SELECT group_key FROM transfer_ring_groups "
+                "WHERE original_call_sid = ? AND substr(group_key, 1, ?) = ? "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (original_call_sid, len(prefix), prefix)
+            ).fetchone()
+        return self.get_transfer_ring_group(row['group_key']) if row else None
 
     def cleanup_old_transfer_ring_groups(self, hours: int = 6) -> int:
         with self._get_conn() as conn:
