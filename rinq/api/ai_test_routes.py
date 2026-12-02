@@ -111,6 +111,32 @@ def rosie_answer_url() -> str | None:
     return f"{base}/api/voice/answer" if base else None
 
 
+def rosie_down_twiml(form, test, assistant):
+    """What a caller hears when Stuart can't carry on (Rosie unreachable):
+    one "trouble on my end" message in the voice they were hearing, then the
+    store's voicemail - or, on a test call, a polite goodbye. `form` is
+    Twilio's for the CALLER's call (CallSid, To, From)."""
+    if test == '1':
+        return _twiml(f'    <Say voice="{VOICE}">Sorry, the AI receptionist test line lost its '
+                      f'connection. Goodbye.</Say>', '    <Hangup/>')
+    from rinq.api.routes import _go_to_voicemail
+    db = get_db()
+    call_sid = form.get('CallSid', '')
+    called, caller = form.get('To', ''), form.get('From', '')
+    routing = db.get_call_routing(called) or {}
+    db.update_call_log(call_sid, {'status': 'voicemail'})
+    db.log_activity(action="ai_relay_fallback", target=called,
+                    details=f"From: {caller}, Rosie unavailable - sent to voicemail",
+                    performed_by="twilio")
+    # One message, in the voice the caller was already hearing (Stuart or
+    # Sophie), then the tone - no switch of voice and no second greeting
+    clip = f"{config.webhook_base_url}/static/{trouble_clip(assistant)}"
+    parts = ['<?xml version="1.0" encoding="UTF-8"?>', '<Response>',
+             f'    <Play>{xml_escape(clip)}</Play>']
+    return _go_to_voicemail(parts, routing.get('call_flow'), called, caller, call_sid, db,
+                            routing, reason='no_answer', prompt_given=True)
+
+
 def rosie_is_up() -> bool:
     """Is Stuart answering? Checked just before a call is handed to him - a
     redirect to a Rosie that is restarting (every bot-team deploy) gives the
@@ -469,25 +495,7 @@ def register(bp):
 
         if form.get('SessionStatus') == 'completed':
             return _twiml('    <Hangup/>')  # the caller hung up - nothing to rescue
-        if request.args.get('test') == '1':
-            return _twiml(f'    <Say voice="{VOICE}">Sorry, the AI receptionist test line lost its '
-                          f'connection. Goodbye.</Say>', '    <Hangup/>')
-
-        from rinq.api.routes import _go_to_voicemail
-        db = get_db()
-        called, caller = form.get('To', ''), form.get('From', '')
-        routing = db.get_call_routing(called) or {}
-        db.update_call_log(call_sid, {'status': 'voicemail'})
-        db.log_activity(action="ai_relay_fallback", target=called,
-                        details=f"From: {caller}, Rosie unavailable - sent to voicemail",
-                        performed_by="twilio")
-        # One message, in the voice the caller was already hearing (Stuart or
-        # Sophie), then the tone - no switch of voice and no second greeting
-        clip = f"{config.webhook_base_url}/static/{trouble_clip(request.args.get('assistant'))}"
-        parts = ['<?xml version="1.0" encoding="UTF-8"?>', '<Response>',
-                 f'    <Play>{xml_escape(clip)}</Play>']
-        return _go_to_voicemail(parts, routing.get('call_flow'), called, caller, call_sid, db,
-                                routing, reason='no_answer', prompt_given=True)
+        return rosie_down_twiml(form, request.args.get('test'), request.args.get('assistant'))
 
     @bp.route('/voice/stuart-handback', methods=['POST'])
     def voice_stuart_handback():
