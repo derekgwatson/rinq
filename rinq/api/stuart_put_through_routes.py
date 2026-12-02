@@ -145,9 +145,23 @@ def customer_on_call(customer: str, db=None) -> bool:
         return False
 
 
+def fallback_url(test: str, assistant: str) -> str:
+    """Where a held caller goes when Stuart is down: the same "trouble on my
+    end" message and voicemail as any Stuart caller (rosie_down_twiml)."""
+    return (f"{config.webhook_base_url}/api/voice/stuart-put-through/fallback?"
+            + urlencode({'test': test or '0', 'assistant': assistant or 'stuart'}))
+
+
 def send_customer_back(customer: str, outcome: str, test: str, assistant: str) -> bool:
-    """Move the caller back to Stuart, who tells them how it went."""
+    """Move the caller back to Stuart, who tells them how it went - unless
+    Stuart is down (a bot-team deploy restarts him): then a redirect to him
+    is Twilio's "application error", so they get the trouble message and the
+    store's voicemail instead (Derek 2026-12-02)."""
+    from rinq.api.ai_test_routes import rosie_is_up
     url = rosie_resume_url(customer, outcome, test, assistant)
+    if url and not rosie_is_up():
+        logger.warning(f"Stuart put-through: Stuart is down - {customer} to voicemail ({outcome})")
+        url = fallback_url(test, assistant)
     if not url:
         logger.error(f"Stuart put-through: no Rosie URL - can't send {customer} back ({outcome})")
         return False
@@ -363,6 +377,16 @@ def register(bp):
         join = f"{base_url}/api/voice/conference/join?" + urlencode({'room': room, 'role': 'caller'})
         return _twiml(f'    <Redirect method="POST">{xml_escape(join)}</Redirect>')
 
+    @bp.route('/voice/stuart-put-through/fallback', methods=['POST'])
+    def voice_stuart_put_through_fallback():
+        """A held caller whose way back to Stuart is down (send_customer_back).
+
+        Twilio fetches this for the CALLER's call - signature-checked by the
+        middleware like every /api/voice/ webhook.
+        """
+        from rinq.api.ai_test_routes import rosie_down_twiml
+        return rosie_down_twiml(request.form, request.args.get('test'), request.args.get('assistant'))
+
     @bp.route('/voice/stuart-put-through/staff-answer', methods=['POST'])
     def voice_stuart_put_through_staff_answer():
         """A staff device answered (a mobile after pressing 1): the first one
@@ -394,8 +418,14 @@ def register(bp):
             return _caller_gone()
 
         ctx = group.get('context') or {}
+        from rinq.api.ai_test_routes import rosie_is_up
         url = rosie_briefing_url(customer, ctx.get('email', ''), ctx.get('name', ''),
                                  ctx.get('test', '0'), ctx.get('assistant', 'stuart'))
+        if url and not rosie_is_up():
+            # Stuart went down while their phone rang: no briefing to give
+            return_from_failed_briefing(customer, ctx.get('test'), ctx.get('assistant'), db)
+            return _twiml(f'    <Say voice="{VOICE}">Sorry, Stuart isn\'t available right now. '
+                          f'The caller is going to voicemail.</Say>', '    <Hangup/>')
         if not url:
             return_from_failed_briefing(customer, ctx.get('test'), ctx.get('assistant'), db)
             return _twiml(f'    <Say voice="{VOICE}">Sorry, Stuart isn\'t available.</Say>', '    <Hangup/>')

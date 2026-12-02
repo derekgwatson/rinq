@@ -24,7 +24,9 @@ def twilio(monkeypatch):
     calls hung up, and whether the caller is still on the line."""
     import rinq.api.stuart_put_through_routes as stp
     import rinq.services.sip as sip
-    state = SimpleNamespace(created=[], updates=[], customer_on=True)
+    import rinq.api.ai_test_routes as atr
+    state = SimpleNamespace(created=[], updates=[], customer_on=True, rosie_up=True)
+    monkeypatch.setattr(atr, 'rosie_is_up', lambda: state.rosie_up)
 
     def create(**kw):
         state.created.append(kw)
@@ -385,3 +387,40 @@ def test_briefing_leg_losing_rosie_hangs_up_and_returns_the_caller(client, store
     assert '<Hangup/>' in body and 'Record' not in body
     back = [kw for sid, kw in twilio.updates if sid == CUSTOMER]
     assert len(back) == 1 and 'resume=no_answer' in back[0]['url'] and 'test=1' in back[0]['url']
+
+
+# ---------------------------------------------------------------------------
+# Stuart down when the caller would go back to him (Derek 2026-12-02): never
+# Twilio's "application error" - the trouble message and voicemail instead
+# ---------------------------------------------------------------------------
+
+def test_stuart_down_when_nobody_answers_sends_the_caller_to_the_fallback(client, store, twilio):
+    _start(client, store)
+    twilio.rosie_up = False
+    _status(client, _group(store), 'CAleg1', 'no-answer')
+    back = [kw for sid, kw in twilio.updates if sid == CUSTOMER]
+    assert len(back) == 1 and '/api/voice/stuart-put-through/fallback?' in back[0]['url']
+    assert 'rosie.test' not in back[0]['url']
+
+
+def test_stuart_down_when_staff_answer_tells_them_and_moves_the_caller(client, store, twilio):
+    _start(client, store)
+    twilio.rosie_up = False
+    body = _answer(client, _group(store), 'CAleg1')
+    assert "Stuart isn't available" in body and '<Hangup/>' in body and 'briefing' not in body
+    back = [kw for sid, kw in twilio.updates if sid == CUSTOMER]
+    assert len(back) == 1 and '/stuart-put-through/fallback?' in back[0]['url']
+
+
+def test_fallback_on_a_test_call_says_goodbye(client, store, twilio):
+    r = client.post('/api/voice/stuart-put-through/fallback', query_string={'test': '1'},
+                    data={'CallSid': CUSTOMER, 'From': CALLER, 'To': store.number, 'AccountSid': 'ACwatson'})
+    body = r.get_data(as_text=True)
+    assert 'lost its connection' in body and '<Hangup/>' in body
+
+
+def test_fallback_on_a_real_call_plays_the_trouble_clip_then_voicemail(client, store, twilio):
+    r = client.post('/api/voice/stuart-put-through/fallback', query_string={'test': '0', 'assistant': 'sophie'},
+                    data={'CallSid': CUSTOMER, 'From': CALLER, 'To': store.number, 'AccountSid': 'ACwatson'})
+    body = r.get_data(as_text=True)
+    assert '<Play>' in body and ('<Record' in body or 'voicemail' in body.lower())
