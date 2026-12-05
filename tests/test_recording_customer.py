@@ -112,3 +112,22 @@ def test_our_own_store_line_is_never_named_as_a_customer(make_store, monkeypatch
     monkeypatch.setattr(integrations, '_customer_lookup', clara)
     assert rs.customer_name_for_number(store.db, store.number) is None
     assert clara.asked == []
+
+
+def test_a_stuart_call_gets_the_customers_name(client, make_store, monkeypatch):
+    # Stuart greeted Sue by name; the list showed only her number (2026-12-05)
+    store = make_store()
+    monkeypatch.setattr(integrations, '_customer_lookup', _Clara({'+61428000111': 'Sue Henley'}))
+    captured = {}
+    monkeypatch.setattr(rs.recording_service, 'process_completed_recording',
+                        lambda **kw: captured.update(kw) or {'success': True})
+    store.db.log_call({'call_sid': 'CAsue', 'direction': 'inbound', 'from_number': '+61428000111',
+                       'to_number': store.number, 'status': 'ringing'})
+    store.db.update_call_log('CAsue', {'call_type': 'ai_receptionist', 'status': 'ai_answered'})
+    r = client.post('/api/voice/recording-status',
+                    data={'RecordingSid': 'REsue', 'CallSid': 'CAsue', 'RecordingStatus': 'completed',
+                          'RecordingDuration': '90', 'RecordingUrl': 'https://x.test/r',
+                          'AccountSid': 'ACtest', 'From': '+61428000111', 'To': store.number})
+    assert r.status_code == 200
+    assert captured['call_type'] == 'inbound'
+    assert captured['caller_name'] == 'Sue Henley'

@@ -208,6 +208,14 @@ def register(bp):
                 from_number = from_number or queued_call.get('caller_number', '')
                 caller_name = queued_call.get('customer_name')
                 staff_email, staff_name = _normalize_staff_identifier(answered_by)
+            elif db.get_call_log_field(call_sid, 'call_type') == 'ai_receptionist':
+                # Stuart's calls never queue and their activity is
+                # 'call_to_ai_receptionist', so the scan below left them
+                # 'unknown' and the customer was never looked up - Stuart
+                # greeted Sue Henley by name, the list showed only her number
+                # (Derek 2026-12-05). The list still marks it Rosie via call_log.
+                call_type = 'inbound'
+                from_number = from_number or db.get_call_log_field(call_sid, 'from_number') or ''
             else:
                 activities = db.get_activity_log(limit=20)
                 for activity in activities:
